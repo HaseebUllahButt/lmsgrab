@@ -13,6 +13,8 @@ import sys
 
 from . import __version__, engine, state
 from .client import MoodleClient, LMSError
+from . import connect
+from .session import WebClient
 
 PROTOCOL = "2025-06-18"  # fallback; we echo whatever the client asks for
 
@@ -42,8 +44,10 @@ TOOLS = [
     {
         "name": "login",
         "description": ("Log in to the LMS with the student's username and password. "
-                        "Ask them for these; the password is used once to get an access "
-                        "key and is not stored."),
+                        "Ask them for these. They are saved on this computer so the tool "
+                        "can sign in again by itself. NUST LMS signs in through AMS, which "
+                        "may answer with a picture check: then show the student the "
+                        "picture file and call login_answer with the 6 characters."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -53,6 +57,16 @@ TOOLS = [
                         "description": f"LMS web address. Optional; defaults to {DEFAULT_URL}."},
             },
             "required": ["username", "password"],
+        },
+    },
+    {
+        "name": "login_answer",
+        "description": ("Finish an AMS sign-in: send the 6 characters the student reads in "
+                        "the picture (or the 6-digit phone code)."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"answer": {"type": "string"}},
+            "required": ["answer"],
         },
     },
     {
@@ -106,9 +120,9 @@ TOOLS = [
 # ---- helpers --------------------------------------------------------------
 def _client():
     cfg = state.load_config()
-    if not cfg.get("token"):
+    if not connect.logged_in(cfg):
         raise LMSError("Not logged in. Open a terminal and run:  lms login")
-    return MoodleClient(cfg["url"], cfg["token"]), cfg
+    return connect.get_client(cfg)
 
 
 def _match_course(courses, wanted):
@@ -124,20 +138,34 @@ def _match_course(courses, wanted):
 # ---- tool implementations -------------------------------------------------
 def tool_whoami(args):
     cfg = state.load_config()
-    if cfg.get("token"):
+    if connect.logged_in(cfg):
         return f"Logged in as {cfg.get('name')} ({cfg.get('url')})."
     return "Not logged in. Ask the student to run lms login in a terminal, then retry the LMS request."
 
 
 def tool_login(args):
-    from .client import MoodleClient
     url = (args.get("url") or DEFAULT_URL).rstrip("/")
-    client = MoodleClient(url)
-    client.login(args["username"], args["password"])
-    info = client.site_info()
-    state.save_config({"url": url, "token": client.token,
-                       "userid": info["userid"], "name": info.get("fullname")})
-    return f"Logged in as {info.get('fullname')}. Ready to go."
+    status, extra = connect.begin(url, args["username"], args["password"],
+                                  state.load_config().get("totp_secret"))
+    return _login_reply(status, extra)
+
+
+def _login_reply(status, extra):
+    if status == "done":
+        return f"Logged in as {extra}. Ready to go."
+    if status == "captcha":
+        return ("AMS wants a picture check. Show the student the picture at " + extra +
+                " (6 characters, capital and small letters count), then call "
+                "login_answer with what they read.")
+    return "AMS wants the 6-digit code from the student's phone app. Call login_answer with it."
+
+
+def tool_login_answer(args):
+    try:
+        status, extra = connect.answer(args["answer"])
+    except connect.WrongAnswer as e:
+        return f"{e} Ask the student again and call login_answer."
+    return _login_reply(status, extra)
 
 
 def tool_list_courses(args):
@@ -195,6 +223,12 @@ def tool_submit(args):
         names = ", ".join(_html.unescape(a["name"]) for a in match)
         return f"That matched several: {names}. Be more specific."
     a = match[0]
+    if isinstance(client, WebClient):
+        client.submit_file(a, path, final=bool(args.get("final")))
+        if args.get("final"):
+            return f'Handed in "{os.path.basename(path)}" for grading on: {_html.unescape(a["name"])}'
+        return (f'Saved "{os.path.basename(path)}" as a draft on: {_html.unescape(a["name"])}. '
+                "Ask again with final=true to hand it in for grading.")
     itemid = client.upload_to_draft(path)
     client.call("mod_assign_save_submission", assignmentid=a["id"],
                 **{"plugindata[files_filemanager]": itemid})
@@ -209,6 +243,7 @@ def tool_submit(args):
 DISPATCH = {
     "whoami": tool_whoami,
     "login": tool_login,
+    "login_answer": tool_login_answer,
     "list_courses": tool_list_courses,
     "download_lectures": tool_download,
     "submit_assignment": tool_submit,

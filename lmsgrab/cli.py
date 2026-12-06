@@ -17,6 +17,8 @@ from urllib.error import URLError
 
 from . import __version__, engine, state
 from .client import MoodleClient, LMSError
+from . import connect
+from .session import WebClient
 
 DEFAULT_URL = "https://lms.nust.edu.pk"
 
@@ -24,36 +26,57 @@ DEFAULT_URL = "https://lms.nust.edu.pk"
 # ---- shared helpers -------------------------------------------------------
 def _client():
     cfg = state.load_config()
-    if not cfg.get("token"):
+    if not connect.logged_in(cfg):
         sys.exit("Not logged in yet. Run:  lms login")
-    return MoodleClient(cfg["url"], cfg["token"]), cfg
+    return connect.get_client(cfg, interactive=True)
 
 
 # ---- commands -------------------------------------------------------------
-def _do_login(url, user, pw):
-    """Log in and save the access key. Raises LMSError on a wrong password."""
-    client = MoodleClient(url)
-    client.login(user, pw)
-    info = client.site_info()
-    state.save_config({"url": url.rstrip("/"), "token": client.token,
-                       "userid": info["userid"], "name": info.get("fullname")})
-    return info.get("fullname")
+def _do_login(url, user, pw, totp_secret=None):
+    """Sign in and save it. Asks in the terminal for the AMS picture check
+    when needed. Raises LMSError on a wrong password."""
+    return connect.sign_in_interactive(url, user, pw, totp_secret)
 
 
 def cmd_login(args):
-    url = args.url or input(f"Site URL [{DEFAULT_URL}]: ").strip() or DEFAULT_URL
-    user = args.user or input("Username: ").strip()
-    pw = args.password or getpass.getpass("Password: ")
+    if args.answer:
+        try:
+            status, extra = connect.answer(args.answer)
+        except LMSError as e:
+            sys.exit(f"Login failed: {e}")
+        if status != "done":
+            sys.exit(connect.signin_message(status, extra))
+        print(f"Logged in as {extra}. You're set.")
+        return
+    saved = state.load_config()
+    interactive = sys.stdin.isatty()
+    url = args.url or (saved.get("url") if saved.get("username") else None) or \
+        (input(f"Site URL [{DEFAULT_URL}]: ").strip() if interactive else "") or DEFAULT_URL
+    user = args.user or saved.get("username") or input("Username: ").strip()
+    pw = args.password or os.environ.get("LMS_PASSWORD") or \
+        (saved.get("password") if user == saved.get("username") else None) or \
+        getpass.getpass("Password: ")
+    secret = args.totp_secret or saved.get("totp_secret")
     try:
-        name = _do_login(url, user, pw)
+        if interactive:
+            name = _do_login(url, user, pw, secret)
+        else:
+            status, name = connect.begin(url, user, pw, secret)
+            if status != "done":
+                print(connect.signin_message(status, name))
+                sys.exit(2)
     except LMSError as e:
         sys.exit(f"Login failed: {e}")
     print(f"Logged in as {name}. You're set.")
 
 
+def cmd_keepalive(args):
+    print(connect.keepalive())
+
+
 def cmd_status(args):
     cfg = state.load_config()
-    if not cfg.get("token"):
+    if not connect.logged_in(cfg):
         print("Not logged in. Run:  lms login")
         return
     print(f"Logged in as {cfg.get('name')}  ({cfg['url']})")
@@ -246,9 +269,12 @@ def _pick_numbers(answer, count):
 def _ask_login():
     """Make sure we're logged in, asking for username and password if not."""
     cfg = state.load_config()
-    if cfg.get("token"):
+    if connect.logged_in(cfg):
         try:
-            MoodleClient(cfg["url"], cfg["token"]).site_info()
+            client, _ = connect.get_client(cfg)
+            if hasattr(client, "on_expired"):
+                client.on_expired = None
+            client.site_info()
             print(f"You're already logged in as {cfg.get('name')}.")
             return True
         except LMSError:
@@ -256,7 +282,7 @@ def _ask_login():
         except Exception:
             return True  # no internet right now; keep the saved login
     print("Log in with your LMS username and password (same as the website).")
-    print("Your password is only used once and is not saved.\n")
+    print("They are saved on this computer only, so the tool can sign in again by itself.\n")
     for _ in range(3):
         user = _tty_input("LMS username: ")
         if not user:
@@ -352,7 +378,7 @@ def cmd_setup_agent(args):
         sys.exit("Some apps couldn't be connected. Fix the settings reported above, then run lms setup-agent again.")
     print("\nDone. Fully restart the agent app, then just ask it, e.g.:")
     print('   "download my new lectures"   or   "list my courses".')
-    if not state.load_config().get("token"):
+    if not connect.logged_in():
         print("\nFirst, log in once so the agent can act for you:  lms login")
 
 
@@ -384,6 +410,11 @@ def cmd_submit(args):
         sys.exit(1)
     a = match[0]
     print(f'Submitting "{os.path.basename(path)}" to: {html.unescape(a["name"])}')
+    if isinstance(client, WebClient):
+        client.submit_file(a, path, final=args.final)
+        print("Submitted for grading (final)." if args.final
+              else "Uploaded as a draft. Add --final to hand it in for grading.")
+        return
     itemid = client.upload_to_draft(path)
     client.call("mod_assign_save_submission", assignmentid=a["id"],
                 **{"plugindata[files_filemanager]": itemid})
@@ -415,7 +446,11 @@ def main(argv=None):
 
     s = sub.add_parser("login", help="save your site and login once")
     s.add_argument("--url"); s.add_argument("--user"); s.add_argument("--password")
+    s.add_argument("--answer", help="the characters in the AMS picture (or the phone code)")
+    s.add_argument("--totp-secret", help="setup key of your AMS phone code, so the tool makes the code")
     s.set_defaults(func=cmd_login)
+    sub.add_parser("keepalive", help="keep the saved sign-in open (run every few minutes)"
+                   ).set_defaults(func=cmd_keepalive)
 
     sub.add_parser("status", help="show who you're logged in as").set_defaults(func=cmd_status)
     sub.add_parser("courses", help="list your courses").set_defaults(func=cmd_courses)

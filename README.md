@@ -1,28 +1,68 @@
 # lmsgrab
 
-A simple way to use the NUST LMS (or any Moodle site).
-Log in once, then grab all your lectures neatly sorted, pull only what's
-new, or hand in an assignment — without ever opening the website.
+Download course files from NUST LMS or another Moodle site.
+Run `lms download` once, then use `lms new` to get only the changes.
 
-No extra software needed, just Python 3. Works as a plain command, or you
-can tell your AI agent to run it for you.
+## Install
 
-## Install (one line)
+Use Python 3.8 or later. The Windows installer can install Python for you.
+The installer also connects supported AI apps to LMS for your user account.
+These connections work across projects and include assignment submission.
 
-On Mac or Linux, in a terminal:
+**macOS or Linux**
 
-```
+```sh
 curl -fsSL https://raw.githubusercontent.com/HaseebUllahButt/lmsgrab/main/install.sh | sh
 ```
 
-On Windows, in PowerShell:
+**Windows PowerShell**
 
-```
+```powershell
 irm https://raw.githubusercontent.com/HaseebUllahButt/lmsgrab/main/install.ps1 | iex
 ```
 
-That gives you an `lms` command in every new terminal. No pip, nothing else to install — just Python 3.8+
-(Mac and most Linux already have it; on Windows the installer offers to get it).
+## Download your first course
+
+Open a new terminal. Skip `lms login` if you signed in during setup.
+The login command exchanges your password for an access key and stores only the key for authentication.
+
+```sh
+lms login
+lms courses
+lms download --course 1857
+```
+
+Replace `1857` with a course ID from the list. Look in `Downloads/LMS` for lectures, labs, assignments and other material.
+The tool numbers lectures by upload date and can reuse local files from Downloads, Desktop and Documents.
+
+| Task | Command |
+| --- | --- |
+| Download all courses | `lms download` |
+| Include textbooks | `lms download --books` |
+| Skip textbooks without a prompt | `lms download --no-books` |
+| Make an archive too | `lms download --zip` |
+| Fetch fresh copies | `lms download --force` |
+
+## Submit an assignment
+
+Replace the course ID, assignment and file name in this example.
+
+```sh
+lms submit 1854 "Assignment 01" myfile.pdf
+```
+
+This saves a draft. **Add `--final` only when you want to submit for grading.**
+
+## Use an AI app
+
+Restart the app after installation. Accept the LMS server prompt if you trust the connection.
+Start a chat and ask “What's new in Algorithms?”
+
+Run `lms start` to choose an app, sign in and open it.
+Use `lms setup-agent` to connect apps without opening one.
+
+<details>
+<summary>Supported apps and guided setup</summary>
 
 The installer automatically registers the **LMS MCP server for your user account**
 in **Claude Code, Codex (CLI and VS Code extension), OpenCode, Cursor, Antigravity,
@@ -30,11 +70,6 @@ and GitHub Copilot (CLI and VS Code)**. It also connects detected Claude Desktop
 Gemini CLI and Windsurf installs. These settings apply across projects, including
 when an editor's separate CLI isn't installed. You do not need to run `lms start`
 before every chat or configure each repository.
-
-Fully quit and reopen your AI app, accept its LMS server trust prompt if shown,
-and start a new chat. Once logged in with `lms login`, just ask:
-
-> Download all my lectures from LMS.
 
 The model receives descriptions of the LMS tools: checking your login, listing
 courses, downloading lectures and new material, and submitting assignments.
@@ -52,53 +87,34 @@ On an interactive install, it also offers the existing guided setup:
 
 You can run these steps again any time with `lms start`.
 
-## Log in once
+</details>
+
+<details>
+<summary>Folder layout and failed downloads</summary>
 
 ```
-lms login
+LMS/
+  CS-417 Large Language Model/
+    Lectures/            lecture slides, notes, books
+    Labs/                lab manuals and notebooks
+    Assignments/         assignment files
+    Course Material/     outline, textbooks, references
+  CS-251 Design & Analysis of Algorithms/
+    ...
 ```
 
-It asks for the site, your username, and your password. The password is
-only used once to get an access key; it is **not** stored.
+`--zip` also packs the whole thing into one `LMS.zip`.
+You can add it when your files are already downloaded, too.
 
-## Use it (plain commands)
+Downloads report how many files were downloaded, reused, already in place,
+or failed. If any fail, the command exits with an error and lists the failures.
+Run the same command again to retry; failed updates are not marked as downloaded.
+`--force` bypasses local copies and the download history, including with `lms new`.
 
-```
-lms courses                      # see your courses
-lms download                     # download everything, sorted, into Downloads/LMS
-lms download --zip               # ...and also make one zip
-lms new                          # only what changed since last time
-lms download --course 1857       # just one course
-lms download --books             # also grab the big textbooks
-lms download --force             # fetch fresh copies, even if already downloaded
-lms submit 1854 "Assignment 01" myfile.pdf --final
-```
+</details>
 
-What it does when downloading:
-- sorts each course into **Lectures / Labs / Assignments / Course Material**,
-- numbers lectures by upload date (`01 - …`, `02 - …`),
-- leaves out big textbooks by default (in a terminal it asks first; use
-  `--books` to include them, `--no-books` to never ask),
-- notices files you already have in Downloads/Desktop/Documents and reuses
-  them instead of downloading again,
-- puts the finished set in one **LMS** folder in your Downloads.
-
-## Easiest: chat with your AI agent
-
-Run:
-
-```
-lms start
-```
-
-It connects the LMS tool to your AI apps, logs you in, and opens the one you
-pick. Then you just talk to it:
-*"download my new lectures"*, *"what's new in Algorithms?"*,
-*"submit report.pdf to Assignment 01"*.
-
-To connect agents without opening one, use `lms setup-agent`.
-
-### Update or repair an existing installation
+<details>
+<summary>Updates, settings and repairs</summary>
 
 Re-run the installer above to update both the command and global AI integrations.
 Existing users use **the exact same install command**. Updates keep your saved
@@ -135,32 +151,4 @@ Configuration formats follow the official documentation for
 [Antigravity](https://www.antigravity.google/docs/mcp), and
 [Copilot / VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers).
 
-### How files are sorted
-
-```
-LMS/
-  CS-417 Large Language Model/
-    Lectures/            lecture slides, notes, books
-    Labs/                lab manuals and notebooks
-    Assignments/         assignment files
-    Course Material/     outline, textbooks, references
-  CS-251 Design & Analysis of Algorithms/
-    ...
-```
-
-`--zip` also packs the whole thing into one `LMS.zip`.
-You can add it when your files are already downloaded, too.
-
-Downloads report how many files were downloaded, reused, already in place,
-or failed. If any fail, the command exits with an error and lists the failures.
-Run the same command again to retry; failed updates are not marked as downloaded.
-`--force` bypasses local copies and the download history, including with `lms new`.
-
-### Submitting
-
-```
-python3 -m lmsgrab submit <course-id> <assignment name or id> <file>
-```
-
-Without `--final` it just saves a draft you can still change. With `--final`
-it hands the work in for grading.
+</details>

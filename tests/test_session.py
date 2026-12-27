@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from lmsgrab import connect, mcp_server, nust, state
 from lmsgrab.session import Browser, WebClient, forms, hidden_fields
@@ -45,7 +45,7 @@ class AgentSignInTests(unittest.TestCase):
     def test_keepalive_leaves_a_waiting_picture_check_alone(self):
         state.save_config({"url": "https://lms.nust.edu.pk", "mode": "web"})
         connect._write_private(connect._pending_file(), "{}")
-        with patch.object(connect, "get_client") as get_client:
+        with patch.object(connect, "get_client", return_value=(MagicMock(), None)) as get_client:
             connect.keepalive()
             get_client.assert_not_called()
             os.utime(connect._pending_file(), (0, 0))  # an old, forgotten one

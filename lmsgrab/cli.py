@@ -7,11 +7,14 @@ Commands:
   new       download only what changed since last time
   submit    hand in a file for an assignment
   status    show who you are logged in as
+  update    get the newest version
 """
 import argparse
 import getpass
 import html
 import os
+import shutil
+import subprocess
 import sys
 from urllib.error import URLError
 
@@ -50,6 +53,14 @@ def cmd_login(args):
         return
     saved = state.load_config()
     interactive = sys.stdin.isatty()
+    if args.if_needed:
+        if not connect.needs_new_login(saved):
+            return
+        print("\nNUST moved LMS sign-in to AMS, so you need to sign in once more.")
+        if not interactive or os.environ.get("LMSGRAB_NO_START") == "1":
+            print("Run:  lms login")
+            return
+        args.url = args.url or saved["url"]
     url = args.url or (saved.get("url") if saved.get("username") else None) or \
         (input(f"Site URL [{DEFAULT_URL}]: ").strip() if interactive else "") or DEFAULT_URL
     user = args.user or saved.get("username") or input("Username: ").strip()
@@ -68,6 +79,32 @@ def cmd_login(args):
     except LMSError as e:
         sys.exit(f"Login failed: {e}")
     print(f"Logged in as {name}. You're set.")
+
+
+def cmd_update(args):
+    """Run the newest installer. It keeps the login, history and downloads."""
+    repo = os.environ.get("LMSGRAB_REPO") or "HaseebUllahButt/lmsgrab"
+    branch = os.environ.get("LMSGRAB_BRANCH") or "main"
+    url = f"https://raw.githubusercontent.com/{repo}/{branch}/install."
+    if os.name == "nt":
+        env = dict(os.environ)
+        env.pop("PSMODULEPATH", None)  # PowerShell 7's modules break Windows PowerShell
+        script = f"$ErrorActionPreference='Stop'; irm '{url}ps1' | iex"
+        code = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                               "-Command", script], env=env).returncode
+    else:
+        if shutil.which("curl"):
+            fetch = ["curl", "-fsSL", url + "sh"]
+        elif shutil.which("wget"):
+            fetch = ["wget", "-qO-", url + "sh"]
+        else:
+            sys.exit("Need curl or wget to download. Please install one and retry.")
+        got = subprocess.run(fetch, stdout=subprocess.PIPE)
+        if got.returncode or not got.stdout:
+            sys.exit("Could not download the update. Check your connection and try again.")
+        code = subprocess.run(["sh"], input=got.stdout).returncode
+    if code:
+        sys.exit("The update did not finish. See the message above.")
 
 
 def cmd_keepalive(args):
@@ -448,7 +485,10 @@ def main(argv=None):
     s.add_argument("--url"); s.add_argument("--user"); s.add_argument("--password")
     s.add_argument("--answer", help="the characters in the AMS picture (or the phone code)")
     s.add_argument("--totp-secret", help="setup key of your AMS phone code, so the tool makes the code")
+    s.add_argument("--if-needed", action="store_true", help=argparse.SUPPRESS)
     s.set_defaults(func=cmd_login)
+    sub.add_parser("update", help="get the newest version (keeps your login and downloads)"
+                   ).set_defaults(func=cmd_update)
     sub.add_parser("keepalive", help="keep the saved sign-in open (run every few minutes)"
                    ).set_defaults(func=cmd_keepalive)
 

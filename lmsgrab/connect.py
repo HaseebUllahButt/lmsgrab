@@ -59,6 +59,12 @@ def logged_in(cfg=None):
     return bool(cfg.get("token") or cfg.get("mode") == "web")
 
 
+def needs_new_login(cfg):
+    """True for a login saved before NUST moved to AMS, which cannot renew itself."""
+    return bool(cfg.get("token") and cfg.get("mode") != "web" and uses_ams(cfg.get("url", ""))
+                and not (cfg.get("username") and cfg.get("password")))
+
+
 def _sign_in_again(cfg, br, interactive):
     """The LMS session ended. Sign in again with the saved details."""
     if not (cfg.get("username") and cfg.get("password")):

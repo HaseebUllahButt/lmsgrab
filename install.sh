@@ -59,6 +59,13 @@ LMS="$BINDIR/lms"
 if [ "$UPDATING" = 1 ]; then
   say "Update complete. Your saved login, download history and lectures are kept."
   say "Restart your AI apps to load the updated LMS tools."
+  say "Next time, just run:  lms update"
+  # An old NUST login needs one new sign-in.
+  if (exec </dev/tty) 2>/dev/null; then
+    "$LMS" login --if-needed < /dev/tty || true
+  else
+    "$LMS" login --if-needed < /dev/null || true
+  fi
   exit 0
 fi
 

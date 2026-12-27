@@ -70,6 +70,9 @@ This saves a draft. **Add `--final` only when you want to submit for grading.**
 Restart the app after installation. Accept the LMS server prompt if you trust the connection.
 Start a chat and ask “What's new in Algorithms?”
 
+When the LMS sign-in ends, the app signs in again with your saved details.
+If AMS wants a picture check, the app shows you the picture and asks for its 6 characters.
+
 Run `lms start` to choose an app, sign in and open it.
 Use `lms setup-agent` to connect apps without opening one.
 

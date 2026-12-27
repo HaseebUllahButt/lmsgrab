@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from . import state
 from .client import LMSError, MoodleClient
@@ -28,6 +29,14 @@ def puzzle_file():
 
 def _pending_file():
     return _path("signin.json")
+
+
+def _sign_in_waiting(minutes=15):
+    """True while a picture check waits. Other requests would spoil its cookies."""
+    try:
+        return time.time() - os.path.getmtime(_pending_file()) < minutes * 60
+    except OSError:
+        return False
 
 
 def _write_private(path, data, binary=False):
@@ -141,7 +150,6 @@ def _advance(lg, ctx):
             try:
                 lg.answer(totp(ctx["totp_secret"]))
             except WrongAnswer:
-                import time
                 time.sleep(31 - time.time() % 30)  # the code was about to change
                 lg.answer(totp(ctx["totp_secret"]))
             continue
@@ -172,7 +180,8 @@ def _finish(lg, ctx):
 
 def signin_message(status, extra):
     if status == "captcha":
-        return ("AMS wants a picture check. Open the picture at:\n  " + extra +
+        return ("AMS wants a picture check. The picture is at:\n  " + extra +
+                "\nAn AI agent must show it to the user and ask for the 6 characters."
                 "\nThen run:  lms login --answer <the 6 characters>")
     if status == "code":
         return "AMS wants the 6-digit code from your phone app. Run:  lms login --answer <code>"
@@ -221,6 +230,8 @@ def keepalive():
     cfg = state.load_config()
     if cfg.get("mode") != "web":
         return "Nothing to keep open (no web sign-in)."
+    if _sign_in_waiting():
+        return "A sign-in is waiting for its answer, so it was left alone."
     c, _ = get_client(cfg)
     c.on_expired = None
     c.keepalive()

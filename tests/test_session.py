@@ -1,7 +1,9 @@
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from lmsgrab import nust
+from lmsgrab import connect, mcp_server, nust, state
 from lmsgrab.session import Browser, WebClient, forms, hidden_fields
 
 
@@ -20,6 +22,35 @@ class TotpTests(unittest.TestCase):
     def test_uses_ams_only_for_nust(self):
         self.assertTrue(nust.uses_ams("https://lms.nust.edu.pk"))
         self.assertFalse(nust.uses_ams("https://moodle.example.edu"))
+
+
+class AgentSignInTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp.name, "APPDATA": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_agent_login_uses_saved_details_and_asks_only_for_the_picture(self):
+        self.assertIn("Ask the student", mcp_server.tool_login({}))
+        state.save_config({"url": "https://lms.nust.edu.pk", "mode": "web",
+                           "username": "u", "password": "p"})
+        with patch.object(connect, "begin", return_value=("captcha", "pic.png")) as begin:
+            reply = mcp_server.tool_login({})
+        begin.assert_called_once_with("https://lms.nust.edu.pk", "u", "p", None)
+        self.assertIn("pic.png", reply)
+        self.assertIn("login_answer", reply)
+
+    def test_keepalive_leaves_a_waiting_picture_check_alone(self):
+        state.save_config({"url": "https://lms.nust.edu.pk", "mode": "web"})
+        connect._write_private(connect._pending_file(), "{}")
+        with patch.object(connect, "get_client") as get_client:
+            connect.keepalive()
+            get_client.assert_not_called()
+            os.utime(connect._pending_file(), (0, 0))  # an old, forgotten one
+            connect.keepalive()
+            get_client.assert_called_once()
 
 
 class PageTests(unittest.TestCase):

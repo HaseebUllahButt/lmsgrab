@@ -26,12 +26,18 @@ INSTRUCTIONS = (
     "including NUST LMS). Use these tools when asked about LMS, enrolled courses, "
     "lecture slides, lab manuals, course materials, downloading all lectures or new "
     "lectures, or submitting assignments. No project setup is needed. "
-    "For an LMS request, call whoami first. If not logged in, guide the student to "
-    "run lms login in a terminal. Reuse the saved login. For all lectures, call "
+    "For an LMS request, call whoami first. If not logged in, or if a "
+    "tool says the sign-in ended, call login yourself; with no arguments it uses the saved "
+    "username and password. If it returns a picture, show the picture to the student, ask "
+    "only for its 6 characters and call login_answer. Do not send the student to a "
+    "terminal. For all lectures, call "
     "download_lectures without a course filter. Use only_new=true for new material. "
     "Report the actual output folder and any failures. Only submit work when asked; "
     "final=true hands it in for grading. Do not introduce LMS in unrelated chats."
 )
+
+SIGN_IN_HINT = ("\nIn this app: if a picture is waiting, show it to the student and call "
+                "login_answer with its 6 characters. Otherwise call login.")
 
 # ---- the tools the agent can use -----------------------------------------
 TOOLS = [
@@ -43,8 +49,9 @@ TOOLS = [
     },
     {
         "name": "login",
-        "description": ("Log in to the LMS with the student's username and password. "
-                        "Ask them for these. They are saved on this computer so the tool "
+        "description": ("Log in to the LMS. Call it with no arguments first: it uses the "
+                        "saved username and password. Ask the student for these only if "
+                        "none are saved. They are saved on this computer so the tool "
                         "can sign in again by itself. NUST LMS signs in through AMS, which "
                         "may answer with a picture check: then show the student the "
                         "picture file and call login_answer with the 6 characters."),
@@ -56,7 +63,6 @@ TOOLS = [
                 "url": {"type": "string",
                         "description": f"LMS web address. Optional; defaults to {DEFAULT_URL}."},
             },
-            "required": ["username", "password"],
         },
     },
     {
@@ -121,7 +127,7 @@ TOOLS = [
 def _client():
     cfg = state.load_config()
     if not connect.logged_in(cfg):
-        raise LMSError("Not logged in. Open a terminal and run:  lms login")
+        raise LMSError("Not logged in. Call login.")
     return connect.get_client(cfg)
 
 
@@ -140,13 +146,19 @@ def tool_whoami(args):
     cfg = state.load_config()
     if connect.logged_in(cfg):
         return f"Logged in as {cfg.get('name')} ({cfg.get('url')})."
-    return "Not logged in. Ask the student to run lms login in a terminal, then retry the LMS request."
+    return "Not logged in. Call login, then retry the LMS request."
 
 
 def tool_login(args):
-    url = (args.get("url") or DEFAULT_URL).rstrip("/")
-    status, extra = connect.begin(url, args["username"], args["password"],
-                                  state.load_config().get("totp_secret"))
+    saved = state.load_config()
+    user = args.get("username") or saved.get("username")
+    pw = args.get("password") or \
+        (saved.get("password") if user == saved.get("username") else None)
+    if not (user and pw):
+        return "No username and password are saved. Ask the student for them and call login again."
+    url = (args.get("url") or (saved.get("url") if saved.get("username") else None)
+           or DEFAULT_URL).rstrip("/")
+    status, extra = connect.begin(url, user, pw, saved.get("totp_secret"))
     return _login_reply(status, extra)
 
 
@@ -293,7 +305,8 @@ def handle(req):
             text = fn(args)
             _result(rid, {"content": [{"type": "text", "text": text}]})
         except LMSError as e:
-            _result(rid, {"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True})
+            hint = SIGN_IN_HINT if isinstance(e, connect.SignInNeeded) else ""
+            _result(rid, {"content": [{"type": "text", "text": f"Error: {e}{hint}"}], "isError": True})
         except Exception as e:
             _result(rid, {"content": [{"type": "text", "text": f"Something went wrong: {e}"}],
                           "isError": True})

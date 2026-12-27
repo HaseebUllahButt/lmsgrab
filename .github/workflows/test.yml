@@ -51,12 +51,12 @@ jobs:
           if ((Get-Content "$state/config.json" -Raw) -ne '{"token":"test-login"}') { throw 'Login changed' }
           if ((Get-Content "$state/manifest.json" -Raw) -ne '{"lecture":123}') { throw 'History changed' }
           $version = & lms --version
-          if ($LASTEXITCODE -ne 0 -or $version -ne 'lms 0.3.0') { throw "Launcher failed: $version" }
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'lms 0.3.1') { throw "Launcher failed: $version" }
           $bin = Join-Path $env:LOCALAPPDATA 'lmsgrab/bin'
           $entries = @(([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') | Where-Object { $_ -eq $bin })
           if ($entries.Count -ne 1) { throw 'PATH entry missing or duplicated' }
           # Now the real command, with the real download of this branch.
           & lms update
           if ($LASTEXITCODE -ne 0) { throw 'lms update failed' }
-          if ((& lms --version) -ne 'lms 0.3.0') { throw 'Launcher failed after lms update' }
+          if ((& lms --version) -ne 'lms 0.3.1') { throw 'Launcher failed after lms update' }
           if ((Get-Content "$state/config.json" -Raw) -ne '{"token":"test-login"}') { throw 'Login changed by lms update' }

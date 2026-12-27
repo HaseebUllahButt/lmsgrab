@@ -21,7 +21,7 @@ PRIORITY = {"claude-code", "codex", "opencode", "cursor", "antigravity", "copilo
 # quotes and symbols like % ^ & | < >.
 STARTER_PROMPT = (
     "Use the lms tool to help me with my university LMS. Call whoami first. "
-    "If I am not logged in, ask for my LMS username and password and call login. "
+    "If I am not logged in, call login, and ask me only for what it needs. "
     "Then list my courses and ask me what I want: download all my lectures sorted "
     "into folders, get only the new ones, or hand in an assignment. "
     "Keep replies short and simple."

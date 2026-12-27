@@ -177,10 +177,29 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(json.loads(cursor_config.read_text())["mcpServers"]["other"], {"command": "keep-me"})
         self.assertFalse(old_module.exists())
 
+        # `lms update` runs the downloaded installer. An old NUST login is kept,
+        # and the user is told to sign in once more.
+        old = '{"url":"https://lms.nust.edu.pk","token":"old-key"}'
+        (saved / "config.json").write_text(old)
+        curl.write_text('#!/bin/sh\ncase "$2" in\n*/install.sh) cat "$LMS_TEST_INSTALLER" ;;\n'
+                        '*) cp "$LMS_TEST_ARCHIVE" "$4" ;;\nesac\n')
+        lms = str(self.home / ".local/bin/lms")
+        env.update(LMS_TEST_INSTALLER=str(repo / "install.sh"), LMSGRAB_NO_START="1")
+        result = subprocess.run([lms, "update"], cwd=self.home, env=env,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Update complete", result.stdout)
+        self.assertIn("Run:  lms login", result.stdout)
+        self.assertEqual((saved / "config.json").read_text(), old)
+
         # A network failure must leave the installed command working.
         curl.write_text('#!/bin/sh\nexit 22\n')
         result = subprocess.run(["sh", str(repo / "install.sh")], cwd=repo, env=env,
                                 capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        result = subprocess.run([lms, "update"], cwd=self.home, env=env,
+                                capture_output=True, text=True, timeout=15)
+        self.assertIn("Could not download the update", result.stderr)
         self.assertNotEqual(result.returncode, 0)
         result = subprocess.run([str(self.home / ".local/bin/lms"), "--help"],
                                 cwd=self.home, capture_output=True, text=True)

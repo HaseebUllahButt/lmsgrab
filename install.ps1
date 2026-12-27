@@ -91,6 +91,10 @@ function Install-Lmsgrab {
 
   if ($Updating) {
     Write-Host 'Update complete. Your saved login, download history and lectures are kept.'
+    Write-Host 'Next time, just run:  lms update'
+    # An old NUST login needs one new sign-in. The update is done either way.
+    & (Join-Path $BinDir 'lms.cmd') login --if-needed
+    $global:LASTEXITCODE = 0
     return
   }
 

@@ -43,6 +43,18 @@ The tool numbers lectures by upload date and can reuse local files from Download
 | Make an archive too | `lms download --zip` |
 | Fetch fresh copies | `lms download --force` |
 
+## Update
+
+```sh
+lms update
+```
+
+Your login, download history and files stay as they are.
+
+**If your old version does not know `lms update`,** run the [install command](#install) once.
+It updates the old version in place. If you use NUST LMS, it then asks you to sign in once more,
+because NUST moved LMS sign-in to AMS.
+
 ## Submit an assignment
 
 Replace the course ID, assignment and file name in this example.
@@ -116,11 +128,10 @@ Run the same command again to retry; failed updates are not marked as downloaded
 <details>
 <summary>Updates, settings and repairs</summary>
 
-Re-run the installer above to update both the command and global AI integrations.
-Existing users use **the exact same install command**. Updates keep your saved
-login, download history, downloaded lectures and unrelated AI app settings.
+`lms update` runs the installer above again. It updates both the command and the
+global AI integrations. Updates keep your saved login, download history, downloaded lectures and unrelated AI app settings.
 They refresh the command and MCP registrations, then finish without repeating
-the login/app-selection wizard. Restart your AI apps afterward.
+the app-selection wizard. Restart your AI apps afterward.
 
 Both installers download and check the new code before replacing the old copy.
 If the replacement fails its startup check, the old code is restored. A failed
